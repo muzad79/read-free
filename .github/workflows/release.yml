@@ -54,12 +54,16 @@ jobs:
         run: |
           tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
           info="$("$tools/aapt2" dump badging ReadFree.apk)"
-          grep -q "^package: name='$PACKAGE' versionCode='$BUILD' versionName='$VERSION'" <<< "$info" \
+          [[ "$(head -1 <<< "$info")" == "package: name='$PACKAGE' versionCode='$BUILD' versionName='$VERSION' "* ]] \
             || { echo "::error::Wrong app or version: $(head -1 <<< "$info")"; exit 1; }
           if grep -q "^application-debuggable" <<< "$info"; then echo "::error::This is a debug build"; exit 1; fi
           certs="$("$tools/apksigner" verify --print-certs ReadFree.apk)"
-          grep -q "certificate SHA-256 digest: $CERTIFICATE" <<< "$certs" \
-            || { echo "::error::Signed with a different key"; exit 1; }
+          # Every fingerprint must be ours. The certificate's owner name is free text and is printed
+          # too, so finding our fingerprint somewhere in the output proves nothing.
+          prints="$(grep "certificate SHA-256 digest: " <<< "$certs" || true)"
+          if [ -z "$prints" ] || grep -qv "certificate SHA-256 digest: $CERTIFICATE\$" <<< "$prints"; then
+            echo "::error::Signed with a different key"; exit 1
+          fi
 
       - name: Publish
         run: |
